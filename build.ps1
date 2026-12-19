@@ -2,7 +2,7 @@
 $ErrorActionPreference = 'Stop'
 Set-Location $PSScriptRoot
 
-$sdk   = "$env:LOCALAPPDATA\Android\Sdk"
+$sdk   = if ($env:ANDROID_HOME) { $env:ANDROID_HOME } else { "$env:LOCALAPPDATA\Android\Sdk" }
 $bt    = "$sdk\build-tools\35.0.0"
 $jar   = "$sdk\platforms\android-35\android.jar"
 $jdk   = if ($env:JAVA_HOME) { $env:JAVA_HOME } else { "$env:USERPROFILE\dev\jdk17" }

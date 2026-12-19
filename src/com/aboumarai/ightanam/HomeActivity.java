@@ -122,6 +122,8 @@ public class HomeActivity extends Activity {
         root.addView(inputsBtn, corner(2));
         kidsBtn = roundButton(Glyph.KIDS, this::showKidsSetup);
         root.addView(kidsBtn, corner(3));
+        gamesBtn = roundButton(Glyph.GAMES, () -> launch(new Intent(this, GamesActivity.class)));
+        root.addView(gamesBtn, corner(4));
         lockBtn = roundButton(Glyph.LOCK, () -> askPin("وضع الأطفال", "أدخل الرقم السري للخروج", pin -> {
             if (!pin.equals(KidsMode.pin(this))) return false;
             KidsMode.setOn(this, false);
@@ -188,7 +190,7 @@ public class HomeActivity extends Activity {
     /** Normal buttons, or only the lock in kids mode. */
     private void applyMode() {
         boolean kids = KidsMode.on(this);
-        for (View v : new View[]{gearBtn, appsBtn, inputsBtn, kidsBtn}) v.setVisibility(kids ? View.GONE : View.VISIBLE);
+        for (View v : new View[]{gearBtn, appsBtn, inputsBtn, kidsBtn, gamesBtn}) v.setVisibility(kids ? View.GONE : View.VISIBLE);
         lockBtn.setVisibility(kids ? View.VISIBLE : View.GONE);
         if (!kids) closeTimeUp();
         updateTop();   // show or hide the time-left line right away
@@ -421,7 +423,7 @@ public class HomeActivity extends Activity {
     private FrameLayout root;
     /** The full-screen layer (all apps or inputs) on top, and the button that opened it. */
     private View allApps, opener;
-    private View gearBtn, appsBtn, inputsBtn, kidsBtn, lockBtn;
+    private View gearBtn, appsBtn, inputsBtn, kidsBtn, gamesBtn, lockBtn;
     private TextView kidsPill;
 
     /**
@@ -540,7 +542,7 @@ public class HomeActivity extends Activity {
 
     /** Icons drawn to match each other: a gear, a 3x3 grid of rounded squares (all apps), or an input. */
     private static final class Glyph extends Drawable {
-        static final int GEAR = 0, APPS = 1, INPUT = 2, KIDS = 3, LOCK = 4;
+        static final int GEAR = 0, APPS = 1, INPUT = 2, KIDS = 3, LOCK = 4, GAMES = 5;
         private final int kind;
         private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
 
@@ -572,6 +574,17 @@ public class HomeActivity extends Activity {
                 c.drawLine(x0 + s * 0.72f, y0 + s * 0.31f, x0 + s * 0.72f, y0 + s * 0.44f, p);
                 p.setStyle(Paint.Style.FILL);
                 c.drawRoundRect(x0 + s * 0.16f, y0 + s * 0.42f, x0 + s * 0.84f, y0 + s * 0.94f, s * 0.1f, s * 0.1f, p);
+            } else if (kind == GAMES) {
+                // A gamepad: rounded body, a plus on one side and two dots on the other.
+                p.setStyle(Paint.Style.STROKE);
+                p.setStrokeWidth(s * 0.1f);
+                p.setStrokeCap(Paint.Cap.ROUND);
+                c.drawRoundRect(x0 + s * 0.05f, y0 + s * 0.24f, x0 + s * 0.95f, y0 + s * 0.76f, s * 0.24f, s * 0.24f, p);
+                c.drawLine(x0 + s * 0.22f, y0 + s * 0.5f, x0 + s * 0.42f, y0 + s * 0.5f, p);
+                c.drawLine(x0 + s * 0.32f, y0 + s * 0.4f, x0 + s * 0.32f, y0 + s * 0.6f, p);
+                p.setStyle(Paint.Style.FILL);
+                c.drawCircle(x0 + s * 0.74f, y0 + s * 0.43f, s * 0.065f, p);
+                c.drawCircle(x0 + s * 0.63f, y0 + s * 0.57f, s * 0.065f, p);
             } else if (kind == INPUT) {
                 // A screen outline with an arrow coming in from the side.
                 p.setStyle(Paint.Style.STROKE);

@@ -68,6 +68,14 @@
             </intent-filter>
         </activity>
 
+        <!-- The group games' big screen (opened from the home screen). -->
+        <activity
+            android:name=".GamesActivity"
+            android:exported="false"
+            android:screenOrientation="landscape"
+            android:configChanges="orientation|screenSize|keyboard|keyboardHidden|navigation"
+            android:theme="@android:style/Theme.NoTitleBar.Fullscreen" />
+
         <!-- Prayer-time alarm; also reschedules after reboot / app update. -->
         <receiver android:name=".AdhanReceiver" android:exported="true">
             <intent-filter>
