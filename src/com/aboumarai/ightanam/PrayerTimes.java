@@ -35,6 +35,16 @@ final class PrayerTimes {
         return out;
     }
 
+    /** Sunrise (epoch millis) on the given calendar day. */
+    static long sunrise(double lat, double lng, int year, int month, int day) {
+        double jd = julian(year, month, day) - lng / (15.0 * 24.0);
+        double h = sunAngleTime(jd, lat, 0.833, 6.0 / 24, true) - lng / 15.0;
+        Calendar utc = Calendar.getInstance(TimeZone.getTimeZone("UTC"));
+        utc.clear();
+        utc.set(year, month - 1, day, 0, 0, 0);
+        return utc.getTimeInMillis() + Math.round(h * 60.0) * 60_000L;
+    }
+
     private static double julian(int y, int m, int d) {
         if (m <= 2) { y -= 1; m += 12; }
         double a = Math.floor(y / 100.0);

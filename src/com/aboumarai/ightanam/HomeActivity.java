@@ -7,13 +7,10 @@ import android.content.pm.PackageManager;
 import android.content.pm.ResolveInfo;
 import android.graphics.Canvas;
 import android.graphics.ColorFilter;
-import android.graphics.LinearGradient;
 import android.graphics.Paint;
 import android.graphics.Path;
 import android.graphics.PixelFormat;
-import android.graphics.RadialGradient;
 import android.graphics.Rect;
-import android.graphics.Shader;
 import android.graphics.Typeface;
 import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
@@ -50,12 +47,19 @@ public class HomeActivity extends Activity {
     private static final List<String> HIDDEN = Arrays.asList(
             "com.android.tv.settings", "com.android.vending");
 
-    private static final int GOLD = 0xFFE9C069, INK = 0xFFF5F2E8, MUTED = 0xFF9AA3CC;
+    private static final int GOLD = 0xFFFFDB83, INK = 0xFFFFF9EF, MUTED = 0xFFDDE2EF;
     private static final ULocale AR = new ULocale("ar_SA@calendar=gregorian");
     private static final ULocale HIJRI = new ULocale("ar_SA@calendar=islamic-umalqura");
 
     private final Handler handler = new Handler(Looper.getMainLooper());
-    private TextView clock, hijri, greg, next;
+    private DotClock clock;
+    private TextView textClock;
+    /** A look setting changed; rebuild the screen when the settings layer closes. */
+    private boolean themeDirty;
+    private TextView hijri, greg, next, nextIn, dhikr, dhikrSource;
+    private View nextCard;
+    /** Which sky is on screen ("sunrise", "day", ...). */
+    private String phase;
     private LinearLayout row;
     private float dp;
 
@@ -72,58 +76,119 @@ public class HomeActivity extends Activity {
         super.onCreate(b);
         dp = getResources().getDisplayMetrics().density;
 
+        phase = Sky.phase(this);
         root = new FrameLayout(this);
         root.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
-        root.setBackground(new NightSky());
+        root.setBackground(Sky.wallpaper(this, phase));
 
-        // Top: time and dates on the right, next prayer under them.
+        // Top right: dot-matrix clock, the two dates and a dhikr.
         LinearLayout top = new LinearLayout(this);
         top.setOrientation(LinearLayout.VERTICAL);
         top.setGravity(Gravity.START);
-        clock = text(88, INK, true);
-        clock.setTypeface(font("black", true));
-        clock.setLetterSpacing(0.02f);
-        hijri = text(24, GOLD, true);
-        greg = text(18, MUTED, false);
-        next = text(19, GOLD, true);
-        GradientDrawable pill = new GradientDrawable();
-        pill.setColor(0x29E9C069);
-        pill.setCornerRadius(999);
-        next.setBackground(pill);
-        next.setPadding(px(16), px(6), px(16), px(6));
+        clock = new DotClock(this, 10);
+        hijri = text(22, GOLD, true);
+        greg = text(15, MUTED, false);
+        dhikr = text(20, INK, true);
+        dhikr.setShadowLayer(px(6), 0, px(1), 0x80000000);
+        dhikrSource = text(13, MUTED, false);
+        textClock = text(78, INK, true);
+        textClock.setTypeface(font("black", true));
+        textClock.setTextDirection(View.TEXT_DIRECTION_LTR);
+        textClock.setShadowLayer(px(8), 0, px(2), 0x66000000);
+        boolean dots = "dots".equals(Theme.get(this, Theme.CLOCK));
+        clock.setVisibility(dots ? View.VISIBLE : View.GONE);
+        textClock.setVisibility(dots ? View.GONE : View.VISIBLE);
         top.addView(clock);
-        hijri.setPadding(0, px(8), 0, 0);
-        greg.setPadding(0, px(8), 0, 0);
+        top.addView(textClock);
+        hijri.setPadding(0, px(14), 0, 0);
+        greg.setPadding(0, px(6), 0, 0);
+        dhikr.setPadding(0, px(20), 0, 0);
+        dhikrSource.setPadding(0, px(6), 0, 0);
         top.addView(hijri);
         top.addView(greg);
-        LinearLayout.LayoutParams np = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        np.topMargin = px(14);
-        top.addView(next, np);
+        top.addView(dhikr, new LinearLayout.LayoutParams(px(400), -2));
+        top.addView(dhikrSource);
+        if ("off".equals(Theme.get(this, Theme.DHIKR))) {
+            dhikr.setVisibility(View.GONE);
+            dhikrSource.setVisibility(View.GONE);
+        }
+
+        // Top left, under the buttons: the next prayer.
+        LinearLayout prayer = new LinearLayout(this);
+        prayer.setOrientation(LinearLayout.HORIZONTAL);
+        prayer.setGravity(Gravity.CENTER_VERTICAL);
+        prayer.setPadding(px(20), 0, px(20), 0);
+        LinearLayout names = new LinearLayout(this);
+        names.setOrientation(LinearLayout.VERTICAL);
+        TextView label = text(12, MUTED, false);
+        label.setText("الصلاة القادمة");
+        next = text(24, INK, true);
+        next.setPadding(0, px(4), 0, 0);
+        names.addView(label);
+        names.addView(next);
+        prayer.addView(names, new LinearLayout.LayoutParams(0, -2, 1));
+        nextIn = text(18, GOLD, true);
+        prayer.addView(nextIn);
+        nextCard = prayer;
+        nextCard.setBackground(tileBg(false, px(18)));
+        FrameLayout.LayoutParams pp = new FrameLayout.LayoutParams(px(GROUP), px(67), Gravity.TOP | Gravity.END);
+        pp.setMargins(0, px(105), px(50), 0);
+        pp.setMarginEnd(px(50));
+        root.addView(nextCard, pp);
         // Kids mode: time left today.
         kidsPill = text(17, INK, true);
-        kidsPill.setBackground(round(0x1AFFFFFF, 999));
+        kidsPill.setBackground(tileBg(false, 999));
         kidsPill.setPadding(px(16), px(6), px(16), px(6));
         LinearLayout.LayoutParams kp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        kp.topMargin = px(10);
+        kp.topMargin = px(14);
         top.addView(kidsPill, kp);
         FrameLayout.LayoutParams tp = new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP | Gravity.START);
-        tp.setMargins(px(56), px(36), px(140), 0);
+        tp.setMargins(px(55), px(43), px(55), 0);
+        tp.setMarginStart(px(55));
         root.addView(top, tp);
 
         // Opposite corner: system settings, all apps, inputs, kids mode. In kids mode only a lock.
-        gearBtn = roundButton(Glyph.GEAR, () -> launch(new Intent(android.provider.Settings.ACTION_SETTINGS)));
+        gearBtn = roundButton(Glyph.GEAR, () -> choices("الإعدادات", new String[]{"مظهر اغتنم", "إعدادات الشاشة"},
+                new Runnable[]{this::showTheme, () -> launch(new Intent(android.provider.Settings.ACTION_SETTINGS))}));
         root.addView(gearBtn, corner(0));
         appsBtn = roundButton(Glyph.APPS, this::showAllApps);
         root.addView(appsBtn, corner(1));
         inputsBtn = roundButton(Glyph.INPUT, this::showInputs);
         root.addView(inputsBtn, corner(2));
+        // Kids mode and games live inside "all apps" now; these two only keep their handlers.
         kidsBtn = roundButton(Glyph.KIDS, this::showKidsSetup);
-        root.addView(kidsBtn, corner(3));
         gamesBtn = roundButton(Glyph.GAMES, () -> launch(new Intent(this, GamesActivity.class)));
-        root.addView(gamesBtn, corner(4));
+        // The music filter is one wide status button: a dot, and words that say if it is on.
+        naqiDot = text(9, 0xFF06210F, true);
+        naqiDot.setGravity(Gravity.CENTER);
+        naqiLabel = text(16, INK, true);
+        naqiSub = text(13, MUTED, false);
+        LinearLayout words = new LinearLayout(this);
+        words.setOrientation(LinearLayout.VERTICAL);
+        words.addView(naqiLabel);
+        words.addView(naqiSub);
+        LinearLayout statusPill = new LinearLayout(this);
+        statusPill.setOrientation(LinearLayout.HORIZONTAL);
+        statusPill.setGravity(Gravity.CENTER_VERTICAL);
+        statusPill.setPadding(px(14), 0, px(20), 0);
+        statusPill.addView(naqiDot, new LinearLayout.LayoutParams(px(12), px(12)));
+        LinearLayout.LayoutParams wl = new LinearLayout.LayoutParams(-2, -2);
+        wl.setMarginStart(px(10));
+        statusPill.addView(words, wl);
+        statusPill.setFocusable(true);
+        statusPill.setOnClickListener(v -> showNaqi());
+        statusPill.setOnFocusChangeListener((v, f) -> {
+            v.animate().scaleX(f ? 1.06f : 1).scaleY(f ? 1.06f : 1).setDuration(120);
+            paintNaqi(f);
+        });
+        naqiBtn = statusPill;
+        FrameLayout.LayoutParams np2 = new FrameLayout.LayoutParams(px(250), px(48), Gravity.TOP | Gravity.END);
+        np2.setMargins(0, px(43), px(50 + 3 * 58), 0);
+        np2.setMarginEnd(px(50 + 3 * 58));
+        root.addView(naqiBtn, np2);
+        paintNaqi(false);
         lockBtn = roundButton(Glyph.LOCK, () -> askPin("وضع الأطفال", "أدخل الرقم السري للخروج", pin -> {
             if (!pin.equals(KidsMode.pin(this))) return false;
             KidsMode.setOn(this, false);
@@ -148,7 +213,7 @@ public class HomeActivity extends Activity {
         scroll.addView(row, new FrameLayout.LayoutParams(-2, -2));
         FrameLayout.LayoutParams rp = new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM);
-        rp.bottomMargin = px(40);
+        rp.bottomMargin = px(36);
         root.addView(scroll, rp);
 
         setContentView(root);
@@ -190,7 +255,9 @@ public class HomeActivity extends Activity {
     /** Normal buttons, or only the lock in kids mode. */
     private void applyMode() {
         boolean kids = KidsMode.on(this);
-        for (View v : new View[]{gearBtn, appsBtn, inputsBtn, kidsBtn, gamesBtn}) v.setVisibility(kids ? View.GONE : View.VISIBLE);
+        for (View v : new View[]{gearBtn, appsBtn, inputsBtn}) v.setVisibility(kids ? View.GONE : View.VISIBLE);
+        naqiBtn.setVisibility(kids ? View.GONE : View.VISIBLE);
+        paintNaqi(naqiBtn.hasFocus());
         lockBtn.setVisibility(kids ? View.VISIBLE : View.GONE);
         if (!kids) closeTimeUp();
         updateTop();   // show or hide the time-left line right away
@@ -414,7 +481,7 @@ public class HomeActivity extends Activity {
     }
 
     private LinearLayout.LayoutParams rowParams() {
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(px(148), px(83));
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(px(160), px(92));
         lp.setMarginStart(px(10));
         lp.setMarginEnd(px(10));
         return lp;
@@ -423,7 +490,11 @@ public class HomeActivity extends Activity {
     private FrameLayout root;
     /** The full-screen layer (all apps or inputs) on top, and the button that opened it. */
     private View allApps, opener;
-    private View gearBtn, appsBtn, inputsBtn, kidsBtn, gamesBtn, lockBtn;
+    private TextView naqiDot, naqiLabel, naqiSub;
+    private static final int ON_GREEN = 0xFF46E39A;
+    /** Width of the top-left group: three round buttons, their gaps and the music-filter button. */
+    private static final int GROUP = 3 * 48 + 2 * 10 + 10 + 250;
+    private View gearBtn, appsBtn, inputsBtn, kidsBtn, gamesBtn, naqiBtn, lockBtn;
     private TextView kidsPill;
 
     /**
@@ -478,7 +549,7 @@ public class HomeActivity extends Activity {
         LinearLayout col = new LinearLayout(this);
         col.setOrientation(LinearLayout.VERTICAL);
         col.setGravity(Gravity.CENTER);
-        col.setBackground(round(connected ? 0xFF1C2350 : 0xFF11152F, r - px(3)));
+        col.setBackground(round(connected ? 0x661C2350 : 0x3311152F, r - px(5)));
         TextView n = text(20, connected ? GOLD : MUTED, true);
         n.setText(name);
         n.setGravity(Gravity.CENTER);
@@ -499,7 +570,7 @@ public class HomeActivity extends Activity {
     /** Full-screen layer with a title and a hint line. */
     private FrameLayout layer(String titleText, String hintText) {
         FrameLayout layer = trap();
-        layer.setBackground(new NightSky());
+        layer.setBackground(Sky.backdrop(this, phase));
         LinearLayout head = new LinearLayout(this);
         head.setOrientation(LinearLayout.VERTICAL);
         TextView title = text(26, INK, true);
@@ -527,13 +598,13 @@ public class HomeActivity extends Activity {
         ImageView b = new ImageView(this);
         b.setId(View.generateViewId());   // so the row can point Up at it
         b.setImageDrawable(new Glyph(kind));
-        b.setColorFilter(MUTED);
+        b.setColorFilter(INK);
         b.setPadding(px(13), px(13), px(13), px(13));
         b.setFocusable(true);
         b.setBackground(tileBg(false, 999));
         b.setOnFocusChangeListener((v, f) -> {
             v.setBackground(tileBg(f, 999));
-            ((ImageView) v).setColorFilter(f ? GOLD : MUTED);
+            ((ImageView) v).setColorFilter(f ? GOLD : INK);
             v.animate().scaleX(f ? 1.15f : 1).scaleY(f ? 1.15f : 1).setDuration(120);
         });
         b.setOnClickListener(v -> onClick.run());
@@ -542,7 +613,7 @@ public class HomeActivity extends Activity {
 
     /** Icons drawn to match each other: a gear, a 3x3 grid of rounded squares (all apps), or an input. */
     private static final class Glyph extends Drawable {
-        static final int GEAR = 0, APPS = 1, INPUT = 2, KIDS = 3, LOCK = 4, GAMES = 5;
+        static final int GEAR = 0, APPS = 1, INPUT = 2, KIDS = 3, LOCK = 4, GAMES = 5, NAQI = 6;
         private final int kind;
         private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
 
@@ -574,6 +645,15 @@ public class HomeActivity extends Activity {
                 c.drawLine(x0 + s * 0.72f, y0 + s * 0.31f, x0 + s * 0.72f, y0 + s * 0.44f, p);
                 p.setStyle(Paint.Style.FILL);
                 c.drawRoundRect(x0 + s * 0.16f, y0 + s * 0.42f, x0 + s * 0.84f, y0 + s * 0.94f, s * 0.1f, s * 0.1f, p);
+            } else if (kind == NAQI) {
+                // Headphones.
+                p.setStyle(Paint.Style.STROKE);
+                p.setStrokeWidth(s * 0.11f);
+                p.setStrokeCap(Paint.Cap.ROUND);
+                c.drawArc(x0 + s * 0.12f, y0 + s * 0.12f, x0 + s * 0.88f, y0 + s * 0.92f, 180, 180, false, p);
+                p.setStyle(Paint.Style.FILL);
+                c.drawRoundRect(x0 + s * 0.07f, y0 + s * 0.5f, x0 + s * 0.31f, y0 + s * 0.88f, s * 0.08f, s * 0.08f, p);
+                c.drawRoundRect(x0 + s * 0.69f, y0 + s * 0.5f, x0 + s * 0.93f, y0 + s * 0.88f, s * 0.08f, s * 0.08f, p);
             } else if (kind == GAMES) {
                 // A gamepad: rounded body, a plus on one side and two dots on the other.
                 p.setStyle(Paint.Style.STROKE);
@@ -632,9 +712,59 @@ public class HomeActivity extends Activity {
     /** Position of the i-th round button, from the screen edge inward. */
     private FrameLayout.LayoutParams corner(int i) {
         FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(px(48), px(48), Gravity.TOP | Gravity.END);
-        lp.setMargins(0, px(44), px(56 + i * 62), 0);
-        lp.setMarginEnd(px(56 + i * 62));
+        lp.setMargins(0, px(43), px(50 + i * 58), 0);
+        lp.setMarginEnd(px(50 + i * 58));
         return lp;
+    }
+
+    /**
+     * The on-TV music filter is started over adb (see filter/ in the repository), so this button only says
+     * whether it is wanted. The word goes in a file that the filter watches.
+     */
+    private String naqiState() {
+        java.io.File flag = new java.io.File(getExternalFilesDir(null), "naqi.on");
+        try {
+            return flag.exists() ? new String(java.nio.file.Files.readAllBytes(flag.toPath())).trim() : "";
+        } catch (java.io.IOException e) {
+            return "";
+        }
+    }
+
+    /** Green with a tick when the filter is wanted on; a hollow circle and "stopped" when off. */
+    private void paintNaqi(boolean focused) {
+        if (naqiBtn == null || naqiLabel == null) return;
+        String now = naqiState();
+        boolean on = now.equals("local");
+        naqiLabel.setText(on ? "إزالة الموسيقى — مفعّلة" : "إزالة الموسيقى — متوقفة");
+        naqiLabel.setTextColor(on ? 0xFFD6FFE9 : MUTED);
+        naqiSub.setText(on ? "المعالجة داخل الشاشة" : "");
+        naqiSub.setVisibility(on ? View.VISIBLE : View.GONE);
+        android.graphics.drawable.GradientDrawable dot = new android.graphics.drawable.GradientDrawable();
+        dot.setShape(android.graphics.drawable.GradientDrawable.OVAL);
+        if (on) dot.setColor(ON_GREEN); else dot.setStroke(px(2), MUTED);
+        naqiDot.setBackground(dot);
+        naqiDot.setText(on ? "✓" : "");
+        android.graphics.drawable.GradientDrawable bg = new android.graphics.drawable.GradientDrawable();
+        bg.setCornerRadius(px(48));
+        bg.setColor(Sky.glass(this, phase));
+        bg.setStroke(px(focused ? 3 : 1), focused ? GOLD : on ? ON_GREEN : 0x29FFFFFF);
+        naqiBtn.setBackground(bg);
+    }
+
+    private void showNaqi() {
+        java.io.File flag = new java.io.File(getExternalFilesDir(null), "naqi.on");
+        try {
+            if (naqiState().equals("local")) {
+                flag.delete();
+                toast("إزالة الموسيقى: متوقفة");
+            } else {
+                java.nio.file.Files.write(flag.toPath(), "local".getBytes());
+                toast("إزالة الموسيقى: مفعّلة");
+            }
+        } catch (java.io.IOException e) {
+            toast("إزالة الموسيقى: ما قدرت أحفظ الخيار");
+        }
+        paintNaqi(true);
     }
 
     /** Full-screen grid of every app on the TV, over the home screen. */
@@ -681,15 +811,99 @@ public class HomeActivity extends Activity {
         FrameLayout.LayoutParams sp = new FrameLayout.LayoutParams(-1, -1);
         sp.setMargins(0, px(90), 0, 0);
         layer.addView(scroll, sp);
+        // Games and kids mode, moved here from the home row.
+        LinearLayout extras = new LinearLayout(this);
+        extras.setOrientation(LinearLayout.HORIZONTAL);
+        TextView games = pill("الألعاب", () -> { hideAllApps(); launch(new Intent(this, GamesActivity.class)); });
+        TextView kidsP = pill("وضع الأطفال", () -> { hideAllApps(); showKidsSetup(); });
+        LinearLayout.LayoutParams xp = new LinearLayout.LayoutParams(-2, px(44));
+        xp.setMarginStart(px(12));
+        extras.addView(games, xp);
+        extras.addView(kidsP, xp);
+        FrameLayout.LayoutParams ep = new FrameLayout.LayoutParams(-2, -2, Gravity.TOP | Gravity.END);
+        ep.setMargins(px(56), px(28), px(56), 0);
+        ep.setMarginEnd(px(56));
+        layer.addView(extras, ep);
         show(layer, appsBtn, first);
+    }
+
+    /** A small labelled button, same look as the status button. */
+    private TextView pill(String label, Runnable onClick) {
+        TextView t = text(17, INK, true);
+        t.setText(label);
+        t.setGravity(Gravity.CENTER);
+        t.setPadding(px(22), 0, px(22), 0);
+        t.setFocusable(true);
+        t.setBackground(tileBg(false, 999));
+        t.setOnFocusChangeListener((v, f) -> {
+            v.setBackground(tileBg(f, 999));
+            v.animate().scaleX(f ? 1.06f : 1).scaleY(f ? 1.06f : 1).setDuration(120);
+        });
+        t.setOnClickListener(v -> onClick.run());
+        return t;
     }
 
     private void hideAllApps() {
         if (allApps == null) return;
         root.removeView(allApps);
         allApps = null;
+        if (themeDirty) { themeDirty = false; recreate(); return; }
         loadApps();   // picks may have changed
         if (opener != null) opener.requestFocus();
+    }
+
+    // ---- The look ----
+
+    /** «مظهر اغتنم»: one row of choices per setting; the home screen rebuilds on the way out. */
+    private void showTheme() {
+        if (allApps != null) return;
+        FrameLayout layer = layer("مظهر اغتنم", "اختر اللي يعجبك، وزر الرجوع يطبقه. يشمل الشاشة الرئيسية وعرض «اغتنم».");
+        LinearLayout body = new LinearLayout(this);
+        body.setOrientation(LinearLayout.VERTICAL);
+        body.setClipChildren(false);
+        body.setClipToPadding(false);
+        body.setPadding(px(56), 0, px(56), px(24));
+        View first = choiceRow(body, "الأرقام", Theme.DIGITS, new String[]{"ar", "en"}, new String[]{"عربية  ١٢٣", "إنجليزية  123"});
+        choiceRow(body, "كتابة الساعة", Theme.CLOCK, new String[]{"dots", "text"}, new String[]{"منقّطة", "خط عريض"});
+        choiceRow(body, "الخلفية", Theme.SKY, new String[]{"auto", "sunrise", "day", "sunset", "night"},
+                new String[]{"حسب الوقت", "شروق", "نهار", "غروب", "ليل"});
+        choiceRow(body, "الزجاج", Theme.GLASS, new String[]{"light", "mid", "dark"}, new String[]{"شفاف", "متوسط", "غامق"});
+        choiceRow(body, "الأذكار", Theme.DHIKR, new String[]{"on", "off"}, new String[]{"ظاهرة", "مخفية"});
+        FrameLayout.LayoutParams sp = new FrameLayout.LayoutParams(-1, -1);
+        sp.setMargins(0, px(86), 0, 0);
+        layer.setClipChildren(false);
+        layer.addView(body, sp);
+        show(layer, gearBtn, first);
+    }
+
+    /** A label and its chips; returns the chosen chip. */
+    private View choiceRow(LinearLayout body, String title, String key, String[] values, String[] names) {
+        TextView label = sectionLabel(title);
+        label.setPadding(0, px(12), 0, px(5));
+        body.addView(label);
+        LinearLayout row = new LinearLayout(this);
+        row.setClipChildren(false);
+        row.setClipToPadding(false);
+        List<TextView> chips = new ArrayList<>();
+        View chosen = null;
+        for (int i = 0; i < values.length; i++) {
+            String value = values[i];
+            TextView chip = pillButton(names[i]);
+            chip.setOnClickListener(v -> {
+                Theme.set(this, key, value);
+                themeDirty = true;
+                for (TextView x : chips) paintChip(x, x == v);
+            });
+            chips.add(chip);
+            boolean on = value.equals(Theme.get(this, key));
+            paintChip(chip, on);
+            if (on) chosen = chip;
+            LinearLayout.LayoutParams cp = new LinearLayout.LayoutParams(px(150), px(42));
+            cp.setMarginEnd(px(12));
+            row.addView(chip, cp);
+        }
+        body.addView(row);
+        return chosen;
     }
 
     // ---- Kids mode ----
@@ -906,7 +1120,7 @@ public class HomeActivity extends Activity {
         if (timeUpLayer != null) return;
         hideAllApps();
         FrameLayout layer = trap();
-        layer.setBackground(new NightSky());
+        layer.setBackground(Sky.backdrop(this, phase));
         LinearLayout col = new LinearLayout(this);
         col.setOrientation(LinearLayout.VERTICAL);
         col.setGravity(Gravity.CENTER_HORIZONTAL);
@@ -1036,18 +1250,25 @@ public class HomeActivity extends Activity {
         FrameLayout box = new FrameLayout(this);
         box.setTag(tag);
         box.setFocusable(true);
-        box.setPadding(px(3), px(3), px(3), px(3));
-        box.setBackground(tileBg(false, r));
+        box.setPadding(px(5), px(5), px(5), px(5));
+        box.setBackground(tileGlass(false, r));
         box.setClipToOutline(true);
         box.setOnFocusChangeListener((v, f) -> {
-            v.setBackground(tileBg(f, r));
-            v.animate().scaleX(f ? 1.1f : 1).scaleY(f ? 1.1f : 1).translationZ(f ? px(8) : 0).setDuration(140);
+            v.setBackground(tileGlass(f, r));
+            v.animate().scaleX(f ? 1.1f : 1).scaleY(f ? 1.1f : 1).translationY(f ? -px(8) : 0)
+                    .translationZ(f ? px(8) : 0).setDuration(160);
+            ViewGroup row = (ViewGroup) v.getParent();
+            if (row == null) return;
+            for (int i = 0; i < row.getChildCount(); i++) {
+                View o = row.getChildAt(i);
+                o.setAlpha(!f || o == v ? 1f : 0.85f);
+            }
         });
         return box;
     }
 
     private FrameLayout tile(PackageManager pm, ApplicationInfo a) {
-        int r = px(12);
+        int r = px(18);
         FrameLayout box = frame(a.packageName, r);
 
         Drawable banner = pm.getApplicationBanner(a);
@@ -1056,14 +1277,13 @@ public class HomeActivity extends Activity {
             img.setImageDrawable(banner);
             img.setScaleType(ImageView.ScaleType.CENTER_CROP);
             img.setClipToOutline(true);
-            img.setBackground(round(0xFF1A2050, r - px(3)));
+            img.setBackground(round(0xFF1A2050, r - px(5)));
             box.addView(img, new FrameLayout.LayoutParams(-1, -1));
         } else {
             // No banner: icon over the app's name.
             LinearLayout col = new LinearLayout(this);
             col.setOrientation(LinearLayout.VERTICAL);
             col.setGravity(Gravity.CENTER);
-            col.setBackground(round(0xFF1A2050, r - px(3)));
             ImageView icon = new ImageView(this);
             icon.setImageDrawable(pm.getApplicationIcon(a));
             col.addView(icon, new LinearLayout.LayoutParams(px(44), px(44)));
@@ -1101,16 +1321,24 @@ public class HomeActivity extends Activity {
 
     private void updateTop() {
         Date now = new Date();
-        clock.setText(new SimpleDateFormat("h:mm", AR).format(now));
-        hijri.setText(new SimpleDateFormat("EEEE، d MMMM y", HIJRI).format(now) + " هـ");
-        greg.setText(new SimpleDateFormat("d MMMM y", AR).format(now) + " م");
+        if (!Sky.phase(this).equals(phase)) repaintSky();
+        String time = Theme.num(this, new SimpleDateFormat("h:mm", AR).format(now));
+        clock.set(time);
+        textClock.setText(time);
+        String[] d = Sky.dhikr();
+        android.text.SpannableString words = new android.text.SpannableString(d[0] + d[1]);
+        words.setSpan(new android.text.style.ForegroundColorSpan(0xFFFFC078), d[0].length(), words.length(), 0);
+        dhikr.setText(words);
+        dhikrSource.setText(d[2]);
+        hijri.setText(Theme.num(this, new SimpleDateFormat("EEEE، d MMMM y", HIJRI).format(now) + " هـ"));
+        greg.setText(Theme.num(this, new SimpleDateFormat("d MMMM y", AR).format(now) + " م"));
 
         // Kids mode: time left today.
         if (KidsMode.on(this)) {
             long left = KidsMode.remaining(this);
             kidsPill.setText(left == Long.MAX_VALUE ? "👶  وضع الأطفال"
                     : left <= 0 ? "👶  انتهى وقت المشاهدة لليوم"
-                    : "👶  باقي على وقت المشاهدة " + toAr(duration(left)));
+                    : "👶  باقي على وقت المشاهدة " + Theme.num(this, duration(left)));
             kidsPill.setVisibility(View.VISIBLE);
         } else {
             kidsPill.setVisibility(View.GONE);
@@ -1121,17 +1349,29 @@ public class HomeActivity extends Activity {
             // Between Fajr and Maghrib: count down to iftar; otherwise to the end of suhoor (Fajr).
             long[] maghrib = new long[1], fajr = new long[1];
             if (nextPrayer(maghrib, "maghrib") != null && nextPrayer(fajr, "fajr") != null) {
-                next.setText(maghrib[0] < fajr[0]
-                        ? "🌙  الإفطار بعد " + toAr(duration(maghrib[0] - now.getTime()))
-                        : "🌙  الإمساك بعد " + toAr(duration(fajr[0] - now.getTime())));
-                next.setVisibility(View.VISIBLE);
+                boolean iftar = maghrib[0] < fajr[0];
+                next.setText(iftar ? "الإفطار" : "الإمساك");
+                nextIn.setText("بعد " + Theme.num(this, duration((iftar ? maghrib[0] : fajr[0]) - now.getTime())));
+                nextCard.setVisibility(View.VISIBLE);
                 return;
             }
         }
         String key = nextPrayer(at, null);
-        if (key == null) { next.setVisibility(View.GONE); return; }
-        next.setText(AdhanService.nameOf(key) + "  ·  بعد " + toAr(duration(at[0] - now.getTime())));
-        next.setVisibility(View.VISIBLE);
+        if (key == null) { nextCard.setVisibility(View.GONE); return; }
+        next.setText(AdhanService.nameOf(key));
+        nextIn.setText("بعد " + Theme.num(this, duration(at[0] - now.getTime())));
+        nextCard.setVisibility(View.VISIBLE);
+    }
+
+    /** The sky moved on (say from day to sunset): new wallpaper and glass. */
+    private void repaintSky() {
+        phase = Sky.phase(this);
+        root.setBackground(Sky.wallpaper(this, phase));
+        for (View v : new View[]{gearBtn, appsBtn, inputsBtn, lockBtn}) v.setBackground(tileBg(v.isFocused(), 999));
+        nextCard.setBackground(tileBg(false, px(18)));
+        kidsPill.setBackground(tileBg(false, 999));
+        paintNaqi(naqiBtn.hasFocus());
+        if (allApps == null) loadApps();
     }
 
     /** "٢ س ١٥ د" style, rounded up to the minute. */
@@ -1184,9 +1424,20 @@ public class HomeActivity extends Activity {
     }
 
     private GradientDrawable tileBg(boolean focused, int radius) {
-        GradientDrawable d = round(focused ? 0x33E9C069 : 0x0DFFFFFF, radius);
-        d.setStroke(px(focused ? 3 : 1), focused ? GOLD : 0x1AFFFFFF);
+        GradientDrawable d = round(focused ? 0xC22A2A3C : Sky.glass(this, phase), radius);
+        d.setStroke(px(focused ? 3 : 1), focused ? GOLD : 0x29FFFFFF);
         return d;
+    }
+
+    /** A tile's glass; focused adds a thick gold edge with a dark line inside, clear on any banner. */
+    private Drawable tileGlass(boolean focused, int radius) {
+        if (!focused) return tileBg(false, radius);
+        GradientDrawable inner = round(0x00000000, radius - px(3));
+        inner.setStroke(px(1.5f), 0xFF0A0F22);
+        android.graphics.drawable.LayerDrawable l = new android.graphics.drawable.LayerDrawable(
+                new Drawable[]{tileBg(true, radius), inner});
+        l.setLayerInset(1, px(3), px(3), px(3), px(3));
+        return l;
     }
 
     private static GradientDrawable round(int color, int radius) {
@@ -1215,63 +1466,4 @@ public class HomeActivity extends Activity {
     }
 
     private int px(float v) { return (int) (v * dp + 0.5f); }
-
-    /**
-     * Deep night background: dark navy gradient, a soft gold glow behind the clock, a blue glow
-     * low on the other side, and a barely-visible lattice of eight-pointed stars that fades out
-     * toward the app row.
-     */
-    private static final class NightSky extends Drawable {
-        private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
-        private final Path star = new Path();
-
-        @Override
-        public void draw(Canvas c) {
-            Rect b = getBounds();
-            float w = b.width(), h = b.height();
-            paint.setStyle(Paint.Style.FILL);
-
-            paint.setShader(new LinearGradient(0, 0, 0, h,
-                    new int[]{0xFF0F1433, 0xFF090C22, 0xFF04050F}, new float[]{0, .55f, 1}, Shader.TileMode.CLAMP));
-            c.drawRect(b, paint);
-            glow(c, w * 0.86f, h * 0.2f, w * 0.48f, 0x2EE9C069);
-            glow(c, w * 0.08f, h * 1.05f, w * 0.55f, 0x402A3A9C);
-
-            // Lattice, strongest at the top.
-            float step = h / 6.5f, r = step * 0.3f;
-            paint.setShader(new LinearGradient(0, 0, 0, h * 0.75f,
-                    0x14E9C069, 0x00E9C069, Shader.TileMode.CLAMP));
-            paint.setStyle(Paint.Style.STROKE);
-            paint.setStrokeWidth(Math.max(1f, h / 900f));
-            for (float y = 0; y < h * 0.8f; y += step) {
-                for (float x = (y / step) % 2 == 0 ? 0 : step / 2; x < w + step; x += step) {
-                    star.reset();
-                    for (int rot = 0; rot < 2; rot++) {
-                        for (int k = 0; k < 4; k++) {
-                            double t = Math.toRadians(rot * 45 + 45 + 90 * k);
-                            float px = x + r * (float) Math.cos(t), py = y + r * (float) Math.sin(t);
-                            if (k == 0) star.moveTo(px, py); else star.lineTo(px, py);
-                        }
-                        star.close();
-                    }
-                    c.drawPath(star, paint);
-                }
-            }
-
-            // Darken the bottom so the app banners stand out.
-            paint.setStyle(Paint.Style.FILL);
-            paint.setShader(new LinearGradient(0, h * 0.6f, 0, h, 0x00000000, 0x66000000, Shader.TileMode.CLAMP));
-            c.drawRect(0, h * 0.6f, w, h, paint);
-            paint.setShader(null);
-        }
-
-        private void glow(Canvas c, float x, float y, float rad, int color) {
-            paint.setShader(new RadialGradient(x, y, rad, color, color & 0x00FFFFFF, Shader.TileMode.CLAMP));
-            c.drawCircle(x, y, rad, paint);
-        }
-
-        @Override public void setAlpha(int a) {}
-        @Override public void setColorFilter(ColorFilter f) {}
-        @Override public int getOpacity() { return PixelFormat.OPAQUE; }
-    }
 }

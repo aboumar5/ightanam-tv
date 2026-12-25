@@ -66,8 +66,53 @@ final class Web {
             + "document.addEventListener('focusin',function(e){if(e.target.scrollIntoView)e.target.scrollIntoView({block:'nearest'});});"
             + "setTimeout(function(){var q=document.getElementById('quranBtn');if(q&&document.activeElement===document.body)q.focus();},400);";
 
+    /**
+     * Draws the page's time in dot-matrix Arabic digits (the same glyphs as {@link DotClock}); the
+     * page keeps updating its own text, and the canvas follows it.
+     */
+    private static final String DOT_JS =
+            "var G=['...|...|.#.|###|.#.|...|...','#..|.#.|.#.|.#.|.#.|.#.|.#.','#...#|#...#|#####|#....|#....|#....|#....',"
+            + "'#.#.#|#.#.#|#####|#....|#....|#....|#....','..###|.#...|#....|.###.|#....|.#...|..###','.....|..#..|.#.#.|#...#|#...#|#...#|.###.',"
+            + "'#####|....#|....#|....#|....#|....#|....#','#...#|#...#|#...#|.#.#.|.#.#.|..#..|..#..','..#..|..#..|.#.#.|.#.#.|#...#|#...#|#...#',"
+            + "'.###.|#...#|#...#|.####|....#|....#|....#','...|...|.#.|...|.#.|...|...',"
+            + "'.###.|#...#|#...#|#...#|#...#|#...#|.###.','..#..|.##..|..#..|..#..|..#..|..#..|.###.','.###.|#...#|....#|...#.|..#..|.#...|#####',"
+            + "'####.|....#|....#|.###.|....#|....#|####.','...#.|..##.|.#.#.|#..#.|#####|...#.|...#.','#####|#....|####.|....#|....#|#...#|.###.',"
+            + "'.###.|#....|#....|####.|#...#|#...#|.###.','#####|....#|...#.|..#..|.#...|.#...|.#...','.###.|#...#|#...#|.###.|#...#|#...#|.###.',"
+            + "'.###.|#...#|#...#|.####|....#|....#|.###.'].map(function(g){return g.split('|');});"
+            + "var clk=document.getElementById('clock'),cv=document.createElement('canvas'),last='';"
+            + "function igDots(){var t='';clk.childNodes.forEach(function(n){if(n.nodeType===3)t+=n.textContent;});t=t.trim();"
+            + "if(cv.parentNode!==clk)clk.appendChild(cv);if(!t||t===last)return;last=t;"
+            + "var ids=[].map.call(t,function(ch){var c=ch.charCodeAt(0);return c>=48&&c<=57?c-37:c>=1632&&c<=1641?c-1632:10;});"
+            + "var P=30,w=ids.reduce(function(s,i){return s+(G[i][0].length+1)*P;},-P);cv.width=w;cv.height=7*P;"
+            + "var x=0,c=cv.getContext('2d');c.fillStyle='#FFF9EF';ids.forEach(function(i){G[i].forEach(function(row,r){"
+            + "for(var k=0;k<row.length;k++)if(row[k]==='#'){c.beginPath();c.arc(x+k*P+P/2,r*P+P/2,P*0.45,0,7);c.fill();}});x+=(G[i][0].length+1)*P;});}"
+            + "new MutationObserver(igDots).observe(clk,{childList:true,characterData:true,subtree:true});igDots();";
+
+    /** The screensaver's glass look, over the native wallpaper behind the (transparent) page. */
+    private static final String GLASS_CSS =
+            "html,body{background:transparent!important}"
+            + "body{--gold:#FFDB83;--gold-soft:rgba(255,219,131,.18);--ink:#FFF9EF;--muted:#DDE2EF;--glass:rgba(16,23,46,.5);--edge:rgba(255,255,255,.16)}"
+            + "body.igday{--glass:rgba(16,23,46,.65)}"
+            + "body.big .app{height:100vh;box-sizing:border-box;padding:2vw 3.6vw 3.75vw}"
+            + "body.big .clock{font-size:0!important;line-height:0;text-shadow:none}"
+            + "body.big .clock canvas{width:30.7vw;height:auto}"
+            + "body.big .dates{margin-top:1.2vh}"
+            + "body.big .hijri{font-size:2.9vw}body.big .greg{font-size:1.8vw;color:var(--muted)}"
+            + "body.big .next{flex-direction:row;align-items:center;justify-content:center;gap:1.2vw;margin-top:1.5vh}"
+            + "body.big .next .lbl{font-size:1.8vw}body.big .next .nm{font-size:2.8vw}"
+            + "body.big .next .cd{font-size:1.9vw;margin:0}body.big .next .since{margin:0}"
+            + "body.big .ribbon{align-self:center;max-width:76vw;background:var(--glass);border:2px solid var(--edge);border-radius:2.2vw;padding:1.2vw 2.6vw;margin:0 auto 2.2vh}"
+            + "body.big .ribbon .txt{font-size:2.6vw}body.big .ribbon .tag{font-size:1.35vw}"
+            + "body.big .grid{gap:1.2vw;margin:0}"
+            + "body.big .p{background:var(--glass);border:2px solid var(--edge);border-radius:1.6vw;padding:1.1vw .3vw}"
+            + "body.big .p.past{opacity:.7}"
+            + "body.big .p.active{background:linear-gradient(var(--gold-soft),var(--gold-soft)),var(--glass);border:.21vw solid var(--gold);transform:translateY(-.7vw)}"
+            + "body.big .p .pn{font-size:1.67vw;color:var(--muted)}body.big .p.active .pn{color:var(--gold)}"
+            + "body.big .p .pt{font-size:2.8vw;color:var(--ink)}body.big .p .pp{font-size:1.35vw}"
+            + "body.big .exitbig{display:none!important}";
+
     // Presses «ابدأ» (enables adhan audio), syncs settings, and applies the big screensaver layout.
-    private static String startJs(boolean big, int surah) {
+    private static String startJs(Context ctx, boolean big, int surah) {
         StringBuilder js = new StringBuilder("(function(){")
                 .append("var b=document.getElementById('startBtn'); if(b) b.click();")
                 .append(SYNC_JS);
@@ -82,15 +127,37 @@ final class Web {
         if (!big) js.append(TV_JS);
         if (big) {
             js.append("document.body.classList.add('big');")
-              // Nothing to click here: hide the exit button and shrink the clock so the prayer row fits.
-              .append("var st=document.createElement('style');")
-              .append("st.textContent='.exitbig{display:none!important}")
-              .append("body.big .clock{font-size:min(22vw,24vh)!important}")
-              .append("body.big .app{min-height:100vh;box-sizing:border-box}';")
-              .append("document.head.appendChild(st);");
+              // Nothing to click here: the wallpaper and glass cards replace the page's own look.
+              .append("var st=document.createElement('style');st.textContent='")
+              .append(GLASS_CSS).append(themeCss(ctx)).append("';document.head.appendChild(st);");
+            if ("en".equals(Theme.get(ctx, Theme.DIGITS))) js.append(LATIN_JS);
+            if ("dots".equals(Theme.get(ctx, Theme.CLOCK))) js.append(DOT_JS);
         }
         return js.append("})();").toString();
     }
+
+    /** The screensaver's share of «مظهر اغتنم». */
+    private static String themeCss(Context c) {
+        StringBuilder css = new StringBuilder();
+        String glass = Theme.get(c, Theme.GLASS);
+        if (!"mid".equals(glass)) {
+            boolean light = "light".equals(glass);
+            css.append("body{--glass:rgba(16,23,46,").append(light ? ".3" : ".75").append(")}")
+               .append("body.igday{--glass:rgba(16,23,46,").append(light ? ".5" : ".85").append(")}");
+        }
+        if ("off".equals(Theme.get(c, Theme.DHIKR))) css.append("body.big .ribbon{display:none}");
+        if ("text".equals(Theme.get(c, Theme.CLOCK))) {
+            css.append("body.big .clock{font-size:min(17vw,27vh)!important;line-height:1}body.big .clock .sec{display:none}");
+        }
+        return css.toString();
+    }
+
+    /** Keeps every number on the page in Latin digits as the page rewrites it. */
+    private static final String LATIN_JS =
+            "function igNum(n){if(n.nodeType===3){var t=n.textContent.replace(/[٠-٩]/g,function(d){return d.charCodeAt(0)-1632;});"
+            + "if(t!==n.textContent)n.textContent=t;}else n.childNodes.forEach(igNum);}"
+            + "new MutationObserver(function(){igNum(document.body);}).observe(document.body,{childList:true,characterData:true,subtree:true});"
+            + "igNum(document.body);";
 
     static WebView create(Context ctx, boolean big) {
         return create(ctx, big, -1);
@@ -125,7 +192,7 @@ final class Web {
             @Override
             public void onPageFinished(WebView view, String url) {
                 // Small delay so the page's own scripts have attached their handlers.
-                view.postDelayed(() -> view.evaluateJavascript(startJs(big, surah), null), 1500);
+                view.postDelayed(() -> view.evaluateJavascript(startJs(app, big, surah), null), 1500);
             }
         });
         // Always fetch the latest page so updates to the site show up on the TV right away.
