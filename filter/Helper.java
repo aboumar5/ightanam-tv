@@ -158,6 +158,8 @@ public class Helper {
             out.setBufferSizeInFrames(FRAMES * 5);
             out.play();
             byte[] b = new byte[BYTES];
+            byte[] queue = new byte[BYTES * 32];              // captured and not yet filtered
+            int queued = 0, dropped = 0;
             float[] block = new float[FRAMES];
             while (mic.read(b, 0, BYTES, AudioRecord.READ_NON_BLOCKING) > 0) { }
             long told = System.currentTimeMillis(), checked = told;
@@ -166,12 +168,23 @@ public class Helper {
                     checked = System.currentTimeMillis();
                     if (!wantsTv()) return;
                 }
-                int have = 0;
-                while (have < BYTES) {
-                    int n = mic.read(b, have, BYTES - have);
+                while (queued < BYTES) {
+                    int n = mic.read(queue, queued, BYTES - queued);
                     if (n <= 0) return;
-                    have += n;
+                    queued += n;
                 }
+                // Whatever piled up in the recorder stays there for good, as delay. Take it all
+                // out, and past 40 ms throw the oldest away.
+                queued += Math.max(0, mic.read(queue, queued, queue.length - queued, AudioRecord.READ_NON_BLOCKING));
+                if (queued > BYTES * 4) {
+                    int skip = (queued - BYTES) / 4 * 4;
+                    System.arraycopy(queue, skip, queue, 0, queued - skip);
+                    queued -= skip;
+                    dropped += skip / 4 * 1000 / RATE;
+                }
+                System.arraycopy(queue, 0, b, 0, BYTES);
+                queued -= BYTES;
+                System.arraycopy(queue, BYTES, queue, 0, queued);
                 for (int i = 0; i < FRAMES; i++) {
                     int l = (short) ((b[4 * i] & 255) | (b[4 * i + 1] << 8));
                     int r = (short) ((b[4 * i + 2] & 255) | (b[4 * i + 3] << 8));
@@ -188,7 +201,8 @@ public class Helper {
                     told = System.currentTimeMillis();
                     System.out.println("local: model_ms_per_16ms="
                             + filter.busyNanos / Math.max(1, filter.hops) / 100000 / 10.0
-                            + " underruns=" + out.getUnderrunCount());
+                            + " underruns=" + out.getUnderrunCount()
+                            + " waiting_ms=" + queued / 4 * 1000 / RATE + " dropped_ms=" + dropped);
                     System.out.flush();
                 }
             }
