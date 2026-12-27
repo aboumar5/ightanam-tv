@@ -152,12 +152,13 @@ public class Helper {
 
     /** Speech comes out of the model much quieter than the app's own sound: raise it, and pull the
      *  gain down at once on a peak so that nothing clips. Returns the gain to carry on with. */
-    static final float BOOST = 2.8f;                  // about +9 dB
+    static final float BOOST = 1.8f;                  // about +5 dB
+    static final float CEILING = 0.65f;               // about -4 dB under full scale
 
     static float loud(float[] block, float level) {
         float peak = 0;
         for (float x : block) peak = Math.max(peak, Math.abs(x));
-        float target = Math.min(BOOST, 0.97f / Math.max(peak, 1e-6f));
+        float target = Math.min(BOOST, CEILING / Math.max(peak, 1e-6f));
         float next = target < level ? target : level + (target - level) * 0.03f;
         float from = Math.min(level, target);
         for (int i = 0; i < block.length; i++) block[i] *= from + (next - from) * i / block.length;
