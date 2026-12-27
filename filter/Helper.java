@@ -150,6 +150,20 @@ public class Helper {
         }
     }
 
+    /** Speech comes out of the model much quieter than the app's own sound: raise it, and pull the
+     *  gain down at once on a peak so that nothing clips. Returns the gain to carry on with. */
+    static final float BOOST = 2.8f;                  // about +9 dB
+
+    static float loud(float[] block, float level) {
+        float peak = 0;
+        for (float x : block) peak = Math.max(peak, Math.abs(x));
+        float target = Math.min(BOOST, 0.97f / Math.max(peak, 1e-6f));
+        float next = target < level ? target : level + (target - level) * 0.03f;
+        float from = Math.min(level, target);
+        for (int i = 0; i < block.length; i++) block[i] *= from + (next - from) * i / block.length;
+        return next;
+    }
+
     /** Capture, filter and play, all on the TV. */
     static void local(AudioRecord mic, Gtcrn filter, float gain) throws Exception {
         AudioTrack out = track(AudioAttributes.USAGE_ALARM, Math.max(BYTES * 8,
@@ -161,6 +175,7 @@ public class Helper {
             byte[] queue = new byte[BYTES * 32];              // captured and not yet filtered
             int queued = 0, dropped = 0;
             float[] block = new float[FRAMES];
+            float level = 1;
             while (mic.read(b, 0, BYTES, AudioRecord.READ_NON_BLOCKING) > 0) { }
             long told = System.currentTimeMillis(), checked = told;
             while (true) {
@@ -191,6 +206,7 @@ public class Helper {
                     block[i] = Math.max(-1, Math.min(1, (l + r) * gain / 65536f));
                 }
                 filter.process(block);
+                level = loud(block, level);
                 for (int i = 0; i < FRAMES; i++) {
                     short v = (short) (Math.max(-1, Math.min(1, block[i])) * 32767);
                     b[4 * i] = b[4 * i + 2] = (byte) v;

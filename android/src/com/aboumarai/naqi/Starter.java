@@ -16,10 +16,12 @@ public class Starter extends Binder {
         String log = "/data/local/tmp/naqi-app.log";
         try {
             run("pkill -f '/ Helper [0-9]'");                 // its own shell: the pattern must not match the next one
-            String tail = " -Djava.library.path='" + libs + "' / Helper 0 '" + model + "' > " + log + " 2>&1 &";
             String pick = libs.endsWith("64") ? "p=app_process64; "
                     : "p=app_process; [ -x /system/bin/app_process32 ] && p=app_process32; ";
-            run(pick + "CLASSPATH='" + apk + "' nohup $p" + tail);
+            // the loop brings the filter back if it dies, and ends when the app is updated or removed
+            String keep = pick + ": > " + log + "; while [ -f '" + apk + "' ]; do CLASSPATH='" + apk
+                    + "' $p -Djava.library.path='" + libs + "' / Helper 0 '" + model + "' >> " + log + " 2>&1; sleep 2; done";
+            new ProcessBuilder("sh", "-c", "nohup sh -c \"$0\" > /dev/null 2>&1 &", keep).start().waitFor();
             Thread.sleep(4000);
             boolean up = run("ps -A -o ARGS | grep '[/] Helper '") == 0;
             reply.writeString(up ? "" : "ما قدر الفلتر يشتغل على هذا الجهاز");

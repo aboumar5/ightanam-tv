@@ -125,6 +125,33 @@ public class Helper {
     static final String[] APPS = {"com.google.android.youtube", "com.zhiliaoapp.musically",
             "com.ss.android.ugc.trill", "com.instagram.android"};
     static volatile boolean wanted;
+    static volatile long watched, worked;                 // last sign of life of each loop
+
+    static void say(String what) {
+        System.out.println(new java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.US).format(new java.util.Date()) + " " + what);
+        System.out.flush();
+    }
+
+    /** A loop that stops moving ends the process; the shell loop that started it brings it back. */
+    static void guard() {
+        watched = worked = android.os.SystemClock.uptimeMillis();
+        Thread t = new Thread(() -> {
+            while (true) {
+                try {
+                    Thread.sleep(3000);
+                } catch (InterruptedException e) {
+                    return;
+                }
+                long now = android.os.SystemClock.uptimeMillis();
+                if (now - watched > 15000 || now - worked > 15000) {
+                    say("stuck: watch " + (now - watched) + " ms, sound " + (now - worked) + " ms, wanted=" + wanted);
+                    System.exit(3);
+                }
+            }
+        });
+        t.setDaemon(true);
+        t.start();
+    }
 
     /** A thread of its own: asking who is on screen is too slow for the sound loop. */
     static void watch() {
@@ -136,10 +163,13 @@ public class Helper {
                         mode = r.readLine();
                     } catch (IOException e) {
                     }
-                    wanted = "local".equals(mode) || ("auto".equals(mode) && inListedApp());
+                    boolean now = "local".equals(mode) || ("auto".equals(mode) && inListedApp());
+                    if (now != wanted) say("wanted=" + now);
+                    wanted = now;
+                    watched = android.os.SystemClock.uptimeMillis();
                     Thread.sleep(700);
-                } catch (Exception e) {
-                    System.out.println("watch: " + e);
+                } catch (Throwable e) {
+                    say("watch: " + e);
                 }
             }
         });
@@ -150,6 +180,10 @@ public class Helper {
     static boolean inListedApp() throws Exception {
         Process p = Runtime.getRuntime().exec(new String[]{"sh", "-c",
                 "dumpsys activity activities | grep -m1 -E 'topResumedActivity|mResumedActivity'"});
+        if (!p.waitFor(4, java.util.concurrent.TimeUnit.SECONDS)) {
+            p.destroyForcibly();
+            throw new IOException("dumpsys did not answer");
+        }
         String line = new BufferedReader(new InputStreamReader(p.getInputStream())).readLine();
         p.destroy();
         if (line == null) return false;
@@ -164,8 +198,10 @@ public class Helper {
 
     /** Waits on the TV for the button: filters while it says "local", and needs no PC to do it. */
     static void stayOnTv(Gtcrn filter) throws Exception {
+        guard();
         watch();
         while (true) {
+            worked = android.os.SystemClock.uptimeMillis();
             Thread.sleep(300);
             if (!wantsTv()) continue;
             try {
@@ -184,6 +220,20 @@ public class Helper {
         }
     }
 
+    /** Speech comes out of the model much quieter than the app's own sound: raise it, and pull the
+     *  gain down at once on a peak so that nothing clips. Returns the gain to carry on with. */
+    static final float BOOST = 2.8f;                  // about +9 dB
+
+    static float loud(float[] block, float level) {
+        float peak = 0;
+        for (float x : block) peak = Math.max(peak, Math.abs(x));
+        float target = Math.min(BOOST, 0.97f / Math.max(peak, 1e-6f));
+        float next = target < level ? target : level + (target - level) * 0.03f;
+        float from = Math.min(level, target);
+        for (int i = 0; i < block.length; i++) block[i] *= from + (next - from) * i / block.length;
+        return next;
+    }
+
     /** Capture, filter and play, all on the TV. */
     static void local(AudioRecord mic, Gtcrn filter, float gain) throws Exception {
         AudioTrack out = track(AudioAttributes.USAGE_ALARM, Math.max(BYTES * 8,
@@ -195,9 +245,11 @@ public class Helper {
             byte[] queue = new byte[BYTES * 32];              // captured and not yet filtered
             int queued = 0, dropped = 0;
             float[] block = new float[FRAMES];
+            float level = 1;
             while (mic.read(b, 0, BYTES, AudioRecord.READ_NON_BLOCKING) > 0) { }
             long told = System.currentTimeMillis(), checked = told;
             while (true) {
+                worked = android.os.SystemClock.uptimeMillis();
                 if (System.currentTimeMillis() - checked > 1000) {
                     checked = System.currentTimeMillis();
                     if (!wantsTv()) return;
@@ -226,6 +278,7 @@ public class Helper {
                     block[i] = Math.max(-1, Math.min(1, (l + r) * gain / 65536f));
                 }
                 filter.process(block);
+                level = loud(block, level);
                 for (int i = 0; i < FRAMES; i++) {
                     short v = (short) (Math.max(-1, Math.min(1, block[i])) * 32767);
                     b[4 * i] = b[4 * i + 2] = (byte) v;
