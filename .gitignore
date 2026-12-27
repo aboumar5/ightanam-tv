@@ -12,3 +12,4 @@ res/drawable-xhdpi/
 # files the installer creates
 installer/adb/
 installer/tv-address.txt
+android/build.keystore
