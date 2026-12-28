@@ -152,7 +152,7 @@ public class Helper {
 
     /** Speech comes out of the model much quieter than the app's own sound: raise it, and pull the
      *  gain down at once on a peak so that nothing clips. Returns the gain to carry on with. */
-    static final float BOOST = 1.8f;                  // about +5 dB
+    static final float BOOST = 0.55f;                 // about -5 dB: the lowest remote step was too loud
     static final float CEILING = 0.65f;               // about -4 dB under full scale
 
     static float loud(float[] block, float level) {
