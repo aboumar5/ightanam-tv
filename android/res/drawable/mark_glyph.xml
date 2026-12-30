@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- the Shareet «measure» mark, cropped to its own bounds; tinted in code -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="60dp" android:height="60dp" android:viewportWidth="60" android:viewportHeight="60">
+    <group android:translateX="-24" android:translateY="-24">
+        <path android:fillColor="#FFFFFF" android:fillType="evenOdd" android:pathData="M24 64L64 24L84 44L44 84Z M32 56L42 66L46 62L36 52Z M42 46L49 53L53 49L46 42Z M52 36L62 46L66 42L56 32Z M52 69a4 4 0 1 0-8 0a4 4 0 1 0 8 0"/>
+    </group>
+</vector>

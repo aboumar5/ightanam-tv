@@ -14,6 +14,7 @@ import android.graphics.Paint;
 import android.graphics.Path;
 import android.graphics.RectF;
 import android.graphics.Typeface;
+import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
 import android.os.Bundle;
 import android.os.IBinder;
@@ -36,7 +37,7 @@ import java.nio.file.Files;
 
 import rikka.shizuku.Shizuku;
 
-/** One screen in the «Matla» identity: the round button's sun rises while the filter is on. */
+/** One screen in the «Shareet» identity: the round button's measuring mark lights up while the filter is on. */
 public class MainActivity extends Activity {
     private static final int STOPPED = 0, READY = 1, WORKING = 2, NO_SHIZUKU = 3, FAILED = 4, STARTING = 5;
     private static final String[] ACTIONS = {"تشغيل", "إيقاف", "إيقاف", "فتح Shizuku", "إعادة المحاولة", "…"};
@@ -50,7 +51,7 @@ public class MainActivity extends Activity {
 
     private final Shizuku.OnRequestPermissionResultListener asked = (code, result) -> {
         if (result == PackageManager.PERMISSION_GRANTED) start();
-        else fail("ما أعطيت التطبيق الإذن في Shizuku");
+        else fail("لم تُعطِ التطبيق الإذن في Shizuku");
     };
     private final Shizuku.OnBinderReceivedListener arrived = () -> {
         if (!working) show(current());
@@ -93,7 +94,7 @@ public class MainActivity extends Activity {
         flag = new File(getExternalFilesDir(null), "naqi.on");
         model = new File(getExternalFilesDir(null), "model.onnx");
 
-        int background = color(0xFFF7F6FC, 0xFF121126);
+        int background = color(0xFFFBFAF5, 0xFF15130A);
         getWindow().setStatusBarColor(background);
         getWindow().setNavigationBarColor(background);
 
@@ -124,7 +125,7 @@ public class MainActivity extends Activity {
         LinearLayout options = column();
         options.addView(card(), new LinearLayout.LayoutParams(-1, -2));
         TextView help = label(13, muted(), false);
-        help.setText("ⓘ  غيّر مستوى الصوت من صوت المنبّه.\nبعد إعادة تشغيل الجهاز، شغّل Shizuku من جديد.");
+        help.setText("تحكّم بمستوى الصوت من صوت المنبّه.\nبعد إعادة تشغيل الجهاز، شغّل Shizuku من جديد.");
         help.setTextDirection(View.TEXT_DIRECTION_RTL);
         help.setLineSpacing(dp(4), 1);
         help.setPadding(dp(4), dp(16), dp(4), 0);
@@ -185,9 +186,9 @@ public class MainActivity extends Activity {
         LinearLayout names = column();
         names.setPadding(dp(12), 0, dp(12), 0);
         TextView name = label(22, ink(), true);
-        name.setText("إزالة الموسيقى");
+        name.setText("شريط");
         TextView family = label(13, muted(), false);
-        family.setText("اغتنم");
+        family.setText("إزالة الموسيقى");
         names.addView(name);
         names.addView(family);
         bar.addView(names);
@@ -200,9 +201,9 @@ public class MainActivity extends Activity {
         card.setPadding(dp(16), dp(16), dp(16), dp(16));
         card.setMinimumHeight(dp(80));
         GradientDrawable shape = new GradientDrawable();
-        shape.setColor(color(0xFFFFFFFF, 0xFF201E39));
-        shape.setStroke(dp(1), color(0xFFE7E4F2, 0xFF373451));
-        shape.setCornerRadius(dp(20));
+        shape.setColor(color(0xFFFFFFFF, 0xFF211F10));
+        shape.setStroke(dp(1), color(0xFFBDB79A, 0xFF5B5639));
+        shape.setCornerRadius(dp(28));
         card.setBackground(shape);
 
         LinearLayout words = column();
@@ -217,9 +218,8 @@ public class MainActivity extends Activity {
         auto = new Switch(this);
         auto.setChecked(!flag.exists() || "auto".equals(mode()));
         int[][] states = {{android.R.attr.state_checked}, {}};
-        int on = color(0xFF3026AE, 0xFFB9B3FF);
-        auto.setThumbTintList(new ColorStateList(states, new int[]{on, 0xFF9A97AC}));
-        auto.setTrackTintList(new ColorStateList(states, new int[]{on, 0xFF9A97AC}));
+        auto.setThumbTintList(new ColorStateList(states, new int[]{0xFF231F00, color(0xFF6F6B55, 0xFFB8B39A)}));
+        auto.setTrackTintList(new ColorStateList(states, new int[]{0xFFE0B400, color(0xFFD9D5C0, 0xFF4A4630)}));
         auto.setOnCheckedChangeListener((v, checked) -> {
             if (flag.exists() && save()) show(current());
         });
@@ -267,7 +267,7 @@ public class MainActivity extends Activity {
             if (state == NO_SHIZUKU) {
                 Intent shizuku = getPackageManager().getLaunchIntentForPackage("moe.shizuku.privileged.api");
                 if (shizuku != null) startActivity(shizuku);
-                else fail("ثبّت تطبيق Shizuku من قوقل بلاي أول");
+                else fail("ثبّت تطبيق Shizuku من قوقل بلاي");
             } else {
                 show(NO_SHIZUKU);
             }
@@ -324,11 +324,11 @@ public class MainActivity extends Activity {
     }
 
     private int ink() {
-        return color(0xFF211C48, 0xFFFFF8EB);
+        return color(0xFF231F00, 0xFFFBF7E4);
     }
 
     private int muted() {
-        return color(0xFF68647E, 0xFFBBB7D4);
+        return color(0xFF6A6550, 0xFFB9B49A);
     }
 
     private int dp(int value) {
@@ -386,12 +386,14 @@ public class MainActivity extends Activity {
         protected void onDraw(Canvas canvas) {
             float unit = getWidth() / 204f;                     // the drawing is on a 204 grid
             canvas.scale(unit, unit);
+            int yellow = 0xFFFFDA19, deep = 0xFF231F00;
+            int calm = color(0xFFECE9D8, 0xFF2B2914), calmInk = color(0xFF4B4730, 0xFFD9D4B8);
             int[] fills = {
-                    color(0xFF3026AE, 0xFF4940C8), color(0xFFEAE7FF, 0xFF34305F), color(0xFFFF674C, 0xFFFF806B),
-                    color(0xFFFFF0D4, 0xFF493719), color(0xFFFFE6E8, 0xFF502630), color(0xFF3026AE, 0xFF4940C8)};
+                    calm, yellow, yellow,
+                    color(0xFFFFF0CC, 0xFF3D3414), color(0xFFFDE7E4, 0xFF4A2420), calm};
             int[] inks = {
-                    0xFFFFF8EB, color(0xFF5748BC, 0xFFBCB6FF), 0xFF211747,
-                    color(0xFF946000, 0xFFFFD080), color(0xFFBC3545, 0xFFFF8995), 0xFFFFF8EB};
+                    calmInk, deep, deep,
+                    color(0xFF814600, 0xFFFFCA63), color(0xFFAA2033, 0xFFFF9696), calmInk};
             int fill = fills[state], ink = inks[state];
 
             paint.setStyle(Paint.Style.FILL);
@@ -427,33 +429,26 @@ public class MainActivity extends Activity {
         }
 
         private void sun(Canvas canvas, int ink) {
-            float y = (state == WORKING ? 76 : 86) + (1 - rise) * 14;
-            canvas.save();
-            canvas.clipRect(0, 0, 204, 90);                     // behind the pages
-            paint.setStyle(Paint.Style.FILL);
-            canvas.drawCircle(102, y, 15, paint);
-            if (state == WORKING) {
+            Drawable mark = getResources().getDrawable(getResources().getIdentifier("mark_glyph", "drawable", getPackageName()), null).mutate();
+            mark.setTint(ink);
+            int size = state == WORKING ? 66 : 58;
+            float y = (state == WORKING ? 80 : 84) + (1 - rise) * 10;
+            mark.setBounds(102 - size / 2, Math.round(y) - size / 2, 102 + size / 2, Math.round(y) + size / 2);
+            mark.setAlpha(state == WORKING ? 255 : 200);
+            mark.draw(canvas);
+            if (state == WORKING) {                              // ticks run out on both sides while it works
+                paint.setColor(ink);
                 paint.setStyle(Paint.Style.STROKE);
-                paint.setStrokeWidth(3);
+                paint.setStrokeWidth(3.5f);
                 paint.setAlpha((int) (255 * rise));
-                for (int i = 0; i < 8; i++) {
-                    double a = i * Math.PI / 4;
-                    float c = (float) Math.cos(a), s = (float) Math.sin(a);
-                    canvas.drawLine(102 + 20 * c, y + 20 * s, 102 + 27 * c, y + 27 * s, paint);
+                for (int i = 0; i < 3; i++) {
+                    float t = 62 + i * 18;
+                    float len = i == 1 ? 14 : 9;
+                    canvas.drawLine(40, t, 40 + len, t, paint);
+                    canvas.drawLine(164, t, 164 - len, t, paint);
                 }
+                paint.setAlpha(255);
             }
-            canvas.restore();
-            paint.setColor(ink);
-            paint.setStyle(Paint.Style.STROKE);
-            paint.setStrokeWidth(4);
-            path.reset();
-            path.moveTo(70, 94);
-            path.quadTo(92, 94, 102, 108);
-            path.quadTo(112, 94, 134, 94);
-            path.moveTo(76, 107);
-            path.quadTo(93, 107, 102, 119);
-            path.quadTo(111, 107, 128, 107);
-            canvas.drawPath(path, paint);
         }
 
         private void bolt(Canvas canvas) {
