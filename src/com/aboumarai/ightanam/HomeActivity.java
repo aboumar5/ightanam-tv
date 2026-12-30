@@ -242,6 +242,7 @@ public class HomeActivity extends Activity {
     protected void onResume() {
         super.onResume();
         KidsMode.endSession(this);   // back from a kids' app: count its time
+        if (NaqiRunner.wanted(this)) NaqiRunner.ensure(this, false, false, 1, null);
         applyMode();
         loadApps();
         handler.removeCallbacks(tick);
@@ -760,6 +761,7 @@ public class HomeActivity extends Activity {
             } else {
                 java.nio.file.Files.write(flag.toPath(), "local".getBytes());
                 toast("إزالة الموسيقى: مفعّلة");
+                NaqiRunner.ensure(this, true, false, 1, null);
             }
         } catch (java.io.IOException e) {
             toast("إزالة الموسيقى: ما قدرت أحفظ الخيار");

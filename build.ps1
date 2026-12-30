@@ -29,6 +29,16 @@ foreach ($w in 'Regular', 'Bold', 'Black') {
     if ($f -and $bundleFont) { Copy-Item $f.FullName ("build\assets\font-" + $w.ToLower() + $f.Extension.ToLower()); $assets = '-A', 'build\assets' }
 }
 
+# --- the on-TV music filter (optional) ---
+# filter\bin holds helper.jar (filter\build.sh) and ONNX Runtime's two .so files; with them the app
+# can start the filter by itself. Without them the app builds the same, minus that.
+if (Test-Path filter\bin\helper.jar) {
+    foreach ($f in 'filter\bin\helper.jar', 'filter\bin\libonnxruntime.so', 'filter\bin\libonnxruntime4j_jni.so', 'filter\naqi-tv.onnx', 'filter\ONNXRUNTIME-LICENSE.txt') {
+        Copy-Item $f (Join-Path 'build\assets' ('filter-' + (Split-Path $f -Leaf)))
+    }
+    $assets = '-A', 'build\assets'
+}
+
 # --- resources + manifest ---
 & "$bt\aapt2.exe" compile --dir res -o build\res.zip
 if ($LASTEXITCODE) { throw 'aapt2 compile failed' }

@@ -24,6 +24,7 @@ public class NaqiToggle extends Activity {
             } else {
                 Files.write(flag.toPath(), "local".getBytes());
                 said = "إزالة الموسيقى: مفعّلة";
+                NaqiRunner.ensure(this, true, false, 1, null);
             }
         } catch (java.io.IOException e) {
             said = "إزالة الموسيقى: ما قدرت أحفظ الخيار";

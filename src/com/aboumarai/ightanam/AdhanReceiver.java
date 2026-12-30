@@ -17,6 +17,10 @@ public class AdhanReceiver extends BroadcastReceiver {
         if (Intent.ACTION_BOOT_COMPLETED.equals(action) || Intent.ACTION_MY_PACKAGE_REPLACED.equals(action)) {
             AdhanScheduler.schedule(c);
             FridayScheduler.schedule(c, 30_000);
+            if (NaqiRunner.wanted(c)) {                     // the filter does not survive a restart
+                PendingResult pending = goAsync();
+                NaqiRunner.ensure(c, false, Intent.ACTION_MY_PACKAGE_REPLACED.equals(action), 8, pending::finish);
+            }
             return;
         }
 
