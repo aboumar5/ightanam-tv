@@ -25,7 +25,8 @@
 
 `naqi-tv.onnx` نموذج صغير (GRU) دُرّب على مقاطع من:
 [DnR-nonverbal](https://zenodo.org/records/10869063) و[MUSAN](https://www.openslr.org/17/)
-و[VocalSet](https://zenodo.org/records/1442513) و[MediaSpeech](https://www.openslr.org/108/). لكل مجموعة ترخيصها.
+و[VocalSet](https://zenodo.org/records/1442513) و[MediaSpeech](https://www.openslr.org/108/)
+و[Common Voice العربي](https://mozilladatacollective.com/datasets/cmxnvlyuz00b806mnf99gk3ea) (CC0) وأصوات دف من [Freesound](https://freesound.org) (CC0). لكل مجموعة ترخيصها.
 
 المكتبة المشغّلة: [ONNX Runtime](https://github.com/microsoft/onnxruntime) (رخصة MIT).
 `build.sh` يبني `helper.jar` من `Helper.java` و`Gtcrn.java`، ويحتاج `classes.jar` من حزمة onnxruntime-android في مجلد `ort`.

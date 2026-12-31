@@ -120,6 +120,20 @@ public class Helper {
     /** The TV's headphone button writes this: "pc" or "local". No file means off. */
     static final File FLAG = new File("/sdcard/Android/data/com.aboumarai.ightanam/files/naqi.on");
 
+    /** False while the TV dozes. Its outputs stop then, and a filter still holding the sound would leave
+     *  it silent afterwards. */
+    static boolean awake() {
+        try {
+            Object binder = Class.forName("android.os.ServiceManager")
+                    .getMethod("getService", String.class).invoke(null, "power");
+            Object power = Class.forName("android.os.IPowerManager$Stub")
+                    .getMethod("asInterface", android.os.IBinder.class).invoke(null, binder);
+            return (Boolean) Class.forName("android.os.IPowerManager").getMethod("isInteractive").invoke(power);
+        } catch (Exception e) {
+            return true;
+        }
+    }
+
     static boolean wantsTv() {
         try (BufferedReader r = new BufferedReader(new FileReader(FLAG))) {
             return "local".equals(r.readLine());
@@ -133,13 +147,17 @@ public class Helper {
         while (true) {
             Thread.sleep(1000);
             if (!wantsTv()) continue;
+            if (!awake()) continue;
             Thread.sleep(3000);                      // let the PC filter, if it was on, let go first
             try {
+                int speaker = mediaVolume();
                 AudioRecord mic = openCapture();
                 if (mic == null) { System.out.println("capture refused"); continue; }
                 android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_URGENT_AUDIO);
                 try {
-                    local(mic, filter, (float) measure(mic));
+                    float gain = speaker > 0 ? undo(speaker) : (float) measure(mic);
+                    System.out.println("local: speaker_volume=" + speaker + " gain=" + gain);
+                    local(mic, filter, gain);
                 } finally {
                     mic.release();
                 }
@@ -165,6 +183,38 @@ public class Helper {
         return next;
     }
 
+    /** The media volume in use now, or 0 if the TV will not say. Ask before the capture opens: then it is
+     *  the speaker's, afterwards the captured sound's. */
+    static int mediaVolume() {
+        try {
+            Object binder = Class.forName("android.os.ServiceManager")
+                    .getMethod("getService", String.class).invoke(null, "audio");
+            Object audio = Class.forName("android.media.IAudioService$Stub")
+                    .getMethod("asInterface", android.os.IBinder.class).invoke(null, binder);
+            Class<?> service = Class.forName("android.media.IAudioService");
+            // the curve below is a 100-step TV's; anywhere else the tone measures the level
+            int steps = (Integer) service.getMethod("getStreamMaxVolume", int.class).invoke(audio, AudioManager.STREAM_MUSIC);
+            if (steps != 100) return 0;
+            return (Integer) service.getMethod("getStreamVolume", int.class).invoke(audio, AudioManager.STREAM_MUSIC);
+        } catch (Exception e) {
+            return 0;
+        }
+    }
+
+    /** This TV's media volume curve in dB, from "dumpsys media.audio_policy": index, attenuation. */
+    static final float[][] CURVE = {{1, -59}, {2, -56}, {3, -53}, {4, -50}, {12, -34}, {16, -30}, {27, -19},
+            {33, -16}, {46, -9.5f}, {52, -8}, {68, -4}, {76, -3}, {92, -1}, {100, 0}};
+
+    /** The amplifier stays at the speaker's volume while the remote moves the captured sound, so undoing
+     *  the speaker's attenuation makes the filtered sound as loud as the remote says, whenever it started. */
+    static float undo(int index) {
+        int i = 1;
+        while (i < CURVE.length - 1 && CURVE[i][0] < index) i++;
+        float[] a = CURVE[i - 1], b = CURVE[i];
+        float db = a[1] + (b[1] - a[1]) * (Math.max(1, Math.min(100, index)) - a[0]) / (b[0] - a[0]);
+        return (float) Math.min(60, Math.pow(10, -db / 20));
+    }
+
     /** Capture, filter and play, all on the TV. */
     static void local(AudioRecord mic, Gtcrn filter, float gain) throws Exception {
         AudioTrack out = track(AudioAttributes.USAGE_ALARM, Math.max(BYTES * 8,
@@ -177,12 +227,22 @@ public class Helper {
             int queued = 0, dropped = 0;
             float[] block = new float[FRAMES];
             float level = 1;
+            int stuck = 0, last = -1;
+            double heardIn = 0, saidOut = 0;
             while (mic.read(b, 0, BYTES, AudioRecord.READ_NON_BLOCKING) > 0) { }
             long told = System.currentTimeMillis(), checked = told;
             while (true) {
                 if (System.currentTimeMillis() - checked > 1000) {
                     checked = System.currentTimeMillis();
-                    if (!wantsTv()) return;
+                    if (!wantsTv() || !awake()) return;
+                    // a stopped output would leave the TV silent: give its sound back and start over
+                    int now = out.getPlaybackHeadPosition();
+                    stuck = out.getPlayState() == AudioTrack.PLAYSTATE_PLAYING && now != last ? 0 : stuck + 1;
+                    last = now;
+                    if (stuck >= 3) {
+                        System.out.println("local: speaker stopped, starting over");
+                        return;
+                    }
                 }
                 while (queued < BYTES) {
                     int n = mic.read(queue, queued, BYTES - queued);
@@ -204,10 +264,16 @@ public class Helper {
                 for (int i = 0; i < FRAMES; i++) {
                     int l = (short) ((b[4 * i] & 255) | (b[4 * i + 1] << 8));
                     int r = (short) ((b[4 * i + 2] & 255) | (b[4 * i + 3] << 8));
-                    block[i] = Math.max(-1, Math.min(1, (l + r) * gain / 65536f));
+                    block[i] = (l + r) * gain / 65536f;
                 }
+                // a gain too big for what is playing is turned down for this block instead of clipping it
+                float top = 1;
+                for (float x : block) top = Math.max(top, Math.abs(x));
+                if (top > 1) for (int i = 0; i < FRAMES; i++) block[i] /= top;
+                for (float x : block) heardIn = Math.max(heardIn, Math.abs(x));
                 filter.process(block);
                 level = loud(block, level);
+                for (float x : block) saidOut = Math.max(saidOut, Math.abs(x));
                 for (int i = 0; i < FRAMES; i++) {
                     short v = (short) (Math.max(-1, Math.min(1, block[i])) * 32767);
                     b[4 * i] = b[4 * i + 2] = (byte) v;
@@ -219,7 +285,10 @@ public class Helper {
                     System.out.println("local: model_ms_per_16ms="
                             + filter.busyNanos / Math.max(1, filter.hops) / 100000 / 10.0
                             + " underruns=" + out.getUnderrunCount()
-                            + " waiting_ms=" + queued / 4 * 1000 / RATE + " dropped_ms=" + dropped);
+                            + " waiting_ms=" + queued / 4 * 1000 / RATE + " dropped_ms=" + dropped
+                            + " gain=" + Math.round(gain) + " in_peak=" + Math.round(heardIn * 1000)
+                            + " out_peak=" + Math.round(saidOut * 1000));
+                    heardIn = saidOut = 0;
                     System.out.flush();
                 }
             }
