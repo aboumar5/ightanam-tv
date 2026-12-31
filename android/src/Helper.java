@@ -10,6 +10,8 @@ import java.net.Socket;
  * Android puts the sound back on the speaker.
  */
 public class Helper {
+    static android.content.Context context;
+
     /** app_process has no package name; recording is checked against one (scrcpy fills it in the same way). */
     static void actAsShell() throws Exception {
         Class<?> at = Class.forName("android.app.ActivityThread");
@@ -26,6 +28,7 @@ public class Helper {
             public String getOpPackageName() { return "com.android.shell"; }
         });
         set(at, thread, "mInitialApplication", app);
+        context = app;
     }
 
     static Object call(Class<?> type, Object on, String method) throws Exception {
@@ -196,8 +199,101 @@ public class Helper {
         return wanted;
     }
 
+    /* The filtered sound plays on the alarm channel, and every device keeps that volume somewhere else.
+     * While filtering it is set to sound like the media volume did, and put back afterwards. */
+    static final File ALARM_BEFORE = new File("/data/local/tmp/naqi-alarm-before");
+    static final File ALARM_CHOSEN = new File("/data/local/tmp/naqi-alarm-chosen");
+    static int alarmSet = -1;
+
+    /** The system's volume control, asked in the shell's name (under "android" a change is silently dropped). */
+    static AudioManager audio() throws Exception {
+        java.lang.reflect.Constructor<AudioManager> c = AudioManager.class.getDeclaredConstructor(android.content.Context.class);
+        c.setAccessible(true);
+        return c.newInstance(context);
+    }
+
+    /** {now, lowest, highest} of a stream. */
+    static int[] volume(int stream) throws Exception {
+        AudioManager am = audio();
+        return new int[]{am.getStreamVolume(stream), am.getStreamMinVolume(stream), am.getStreamMaxVolume(stream)};
+    }
+
+    static void setAlarm(int index) throws Exception {
+        audio().setStreamVolume(AudioManager.STREAM_ALARM, index, 0);
+    }
+
+    static int number(File f) {
+        try (BufferedReader r = new BufferedReader(new FileReader(f))) {
+            return Integer.parseInt(r.readLine().trim());
+        } catch (Exception e) {
+            return -1;
+        }
+    }
+
+    static void write(File f, int n) throws IOException {
+        try (FileWriter w = new FileWriter(f)) {
+            w.write("" + n);
+        }
+    }
+
+    /** The alarm step that is about as loud on this speaker as the media volume is, never below 40%. */
+    static int matching(int[] media, int[] alarm) {
+        int best = alarm[1] + Math.round((alarm[2] - alarm[1]) * 0.4f);
+        try {
+            AudioManager am = audio();
+            int speaker = AudioDeviceInfo.TYPE_BUILTIN_SPEAKER;
+            float want = am.getStreamVolumeDb(AudioManager.STREAM_MUSIC, media[0], speaker);
+            float off = Math.abs(am.getStreamVolumeDb(AudioManager.STREAM_ALARM, best, speaker) - want);
+            for (int i = best + 1; i <= alarm[2]; i++) {
+                float d = Math.abs(am.getStreamVolumeDb(AudioManager.STREAM_ALARM, i, speaker) - want);
+                if (d < off) {
+                    best = i;
+                    off = d;
+                }
+            }
+        } catch (Throwable e) {
+            // no loudness table on this device: the same share of the range
+            float share = (media[0] - media[1]) / (float) Math.max(1, media[2] - media[1]);
+            best = Math.max(best, alarm[1] + Math.round((alarm[2] - alarm[1]) * share));
+        }
+        return best;
+    }
+
+    /** media is read before the capture starts: after it the number belongs to the capture, not the speaker. */
+    static void calibrate(int[] media) {
+        try {
+            int[] alarm = volume(AudioManager.STREAM_ALARM);
+            int chosen = number(ALARM_CHOSEN);
+            int to = chosen > alarm[1] && chosen <= alarm[2] ? chosen : matching(media, alarm);
+            if (number(ALARM_BEFORE) < 0) write(ALARM_BEFORE, alarm[0]);
+            setAlarm(to);
+            alarmSet = to;
+            say("volume: media=" + media[0] + "/" + media[2] + " alarm " + alarm[0] + " -> " + to + "/" + alarm[2]);
+        } catch (Exception e) {
+            say("volume: " + e);
+        }
+    }
+
+    /** Remembers a level the user picked while listening, then gives the alarm clock its own back. */
+    static void restoreAlarm() {
+        try {
+            int before = number(ALARM_BEFORE);
+            if (before < 0) return;
+            if (alarmSet >= 0) {
+                int now = volume(AudioManager.STREAM_ALARM)[0];
+                if (now != alarmSet) write(ALARM_CHOSEN, now);
+                alarmSet = -1;
+            }
+            setAlarm(before);
+            ALARM_BEFORE.delete();
+        } catch (Exception e) {
+            say("volume: " + e);
+        }
+    }
+
     /** Waits on the TV for the button: filters while it says "local", and needs no PC to do it. */
     static void stayOnTv(Gtcrn filter) throws Exception {
+        restoreAlarm();                                        // left over if the last run was killed
         guard();
         watch();
         while (true) {
@@ -205,13 +301,22 @@ public class Helper {
             Thread.sleep(300);
             if (!wantsTv()) continue;
             try {
+                int[] media = null;
+                try {
+                    media = volume(AudioManager.STREAM_MUSIC);
+                } catch (Exception e) {
+                    say("volume: " + e);
+                }
                 AudioRecord mic = openCapture();
                 if (mic == null) { System.out.println("capture refused"); continue; }
                 android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_URGENT_AUDIO);
                 try {
-                    local(mic, filter, (float) measure(mic));
+                    float gain = (float) measure(mic);
+                    if (media != null) calibrate(media);
+                    local(mic, filter, gain);
                 } finally {
                     mic.release();
+                    restoreAlarm();
                 }
             } catch (Exception e) {
                 System.out.println("local: " + e);
