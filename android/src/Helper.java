@@ -130,6 +130,40 @@ public class Helper {
     static volatile boolean wanted;
     static volatile long watched, worked;                 // last sign of life of each loop
 
+    /* What the app shows comes from here, never from the saved choice: "filtering" is only said once the
+     * speaker has really moved on with filtered sound. The app reads it through Shizuku (Starter.STATUS). */
+    static final File STATUS = new File("/data/local/tmp/naqi-status");
+    static final int UNTOUCHED = 2, RESTORED = 1, NOT_RESTORED = 0, RAISED = -1;
+    static volatile String stage = "idle";                // idle, opening, filtering
+    static volatile boolean failed;                       // the last try to take the sound did not work
+    static volatile long played;                          // when filtered sound last left for the speaker
+    static volatile int alarm = UNTOUCHED, alarmWas = -1;
+
+    /** A thread of its own, so that writing the file never holds up the sound. */
+    static void tell() {
+        Thread t = new Thread(() -> {
+            File next = new File(STATUS + ".new");
+            while (true) {
+                try {
+                    long now = android.os.SystemClock.elapsedRealtime();
+                    try (FileWriter w = new FileWriter(next)) {
+                        w.write(now + " " + stage + " " + (failed ? 1 : 0) + " " + (played == 0 ? -1 : now - played)
+                                + " " + alarm + " " + alarmWas);
+                    }
+                    next.renameTo(STATUS);
+                    Thread.sleep(1000);
+                } catch (InterruptedException e) {
+                    return;
+                } catch (IOException e) {
+                    say("status: " + e);
+                    android.os.SystemClock.sleep(1000);
+                }
+            }
+        });
+        t.setDaemon(true);
+        t.start();
+    }
+
     static void say(String what) {
         System.out.println(new java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.US).format(new java.util.Date()) + " " + what);
         System.out.flush();
@@ -169,6 +203,7 @@ public class Helper {
                     boolean now = "local".equals(mode) || ("auto".equals(mode) && inListedApp());
                     if (now != wanted) say("wanted=" + now);
                     wanted = now;
+                    if (mode == null) failed = false;     // switched off: an old failure no longer matters
                     watched = android.os.SystemClock.uptimeMillis();
                     Thread.sleep(700);
                 } catch (Throwable e) {
@@ -266,6 +301,8 @@ public class Helper {
             int chosen = number(ALARM_CHOSEN);
             int to = chosen > alarm[1] && chosen <= alarm[2] ? chosen : matching(media, alarm);
             if (number(ALARM_BEFORE) < 0) write(ALARM_BEFORE, alarm[0]);
+            alarmWas = number(ALARM_BEFORE);
+            Helper.alarm = RAISED;
             setAlarm(to);
             alarmSet = to;
             say("volume: media=" + media[0] + "/" + media[2] + " alarm " + alarm[0] + " -> " + to + "/" + alarm[2]);
@@ -286,7 +323,10 @@ public class Helper {
             }
             setAlarm(before);
             ALARM_BEFORE.delete();
+            alarmWas = before;
+            alarm = volume(AudioManager.STREAM_ALARM)[0] == before ? RESTORED : NOT_RESTORED;
         } catch (Exception e) {
+            alarm = NOT_RESTORED;
             say("volume: " + e);
         }
     }
@@ -296,10 +336,12 @@ public class Helper {
         restoreAlarm();                                        // left over if the last run was killed
         guard();
         watch();
+        tell();
         while (true) {
             worked = android.os.SystemClock.uptimeMillis();
             Thread.sleep(300);
             if (!wantsTv()) continue;
+            stage = "opening";
             try {
                 int[] media = null;
                 try {
@@ -308,18 +350,22 @@ public class Helper {
                     say("volume: " + e);
                 }
                 AudioRecord mic = openCapture();
-                if (mic == null) { System.out.println("capture refused"); continue; }
+                if (mic == null) { failed = true; System.out.println("capture refused"); continue; }
                 android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_URGENT_AUDIO);
                 try {
                     float gain = (float) measure(mic);
                     if (media != null) calibrate(media);
                     local(mic, filter, gain);
+                    if (wantsTv()) failed = true;           // the recorder gave up, nobody asked to stop
                 } finally {
                     mic.release();
                     restoreAlarm();
                 }
             } catch (Exception e) {
+                failed = true;
                 System.out.println("local: " + e);
+            } finally {
+                stage = "idle";
             }
             System.out.flush();
         }
@@ -348,7 +394,7 @@ public class Helper {
             out.play();
             byte[] b = new byte[BYTES];
             byte[] queue = new byte[BYTES * 32];              // captured and not yet filtered
-            int queued = 0, dropped = 0;
+            int queued = 0, dropped = 0, head = out.getPlaybackHeadPosition();
             float[] block = new float[FRAMES];
             float level = 1;
             while (mic.read(b, 0, BYTES, AudioRecord.READ_NON_BLOCKING) > 0) { }
@@ -358,6 +404,13 @@ public class Helper {
                 if (System.currentTimeMillis() - checked > 1000) {
                     checked = System.currentTimeMillis();
                     if (!wantsTv()) return;
+                    int at = out.getPlaybackHeadPosition();
+                    if (at != head) {                     // the speaker is taking the filtered sound
+                        head = at;
+                        played = android.os.SystemClock.elapsedRealtime();
+                        failed = false;
+                        stage = "filtering";
+                    }
                 }
                 while (queued < BYTES) {
                     int n = mic.read(queue, queued, BYTES - queued);

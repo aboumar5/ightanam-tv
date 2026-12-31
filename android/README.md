@@ -7,11 +7,13 @@
 - تطبيق [Shizuku](https://play.google.com/store/apps/details?id=moe.shizuku.privileged.api) (مجاني ومفتوح المصدر).
 
 ## التثبيت
-١. نزّل `naqi.apk` من [الإصدار](https://github.com/aboumar5/ightanam-tv/releases/tag/naqi-android-v2.6) وثبّته.
+١. نزّل `naqi.apk` من [الإصدار](https://github.com/aboumar5/ightanam-tv/releases/tag/naqi-android-v2.7) وثبّته.
 ٢. ثبّت Shizuku من قوقل بلاي.
 ٣. فعّل **خيارات المطور** (اضغط «رقم الإصدار» ٧ مرات)، ثم **التصحيح اللاسلكي** (يحتاج واي فاي).
 ٤. في Shizuku: **Pairing**، ثم في التصحيح اللاسلكي **إقران الجهاز برمز**، واكتب الرمز في إشعار Shizuku، ثم اضغط **Start**.
 ٥. افتح «شريط»، اضغط **تشغيل**، ووافق على إذن Shizuku.
+
+إذا ناقصك شيء من الخطوات ٣ و٤، يقول لك شريط وش الناقص ويوديك لمكانه.
 
 ## الاستخدام
 - **تلقائي:** يشتغل لما تفتح يوتيوب أو تيك توك أو إنستقرام، ويوقف لما تطلع منها.

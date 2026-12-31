@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="com.aboumarai.naqi" android:versionCode="8" android:versionName="2.6">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="com.aboumarai.naqi" android:versionCode="9" android:versionName="2.7">
     <uses-permission android:name="moe.shizuku.manager.permission.API_V23" />
     <queries><package android:name="moe.shizuku.privileged.api" /></queries>
     <application android:label="شريط" android:icon="@mipmap/ic_launcher" android:extractNativeLibs="true" android:supportsRtl="true">
